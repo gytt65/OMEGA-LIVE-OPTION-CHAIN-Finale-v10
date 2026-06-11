@@ -1,0 +1,32 @@
+streamlit
+plotly
+pandas
+numpy>=1.24
+scipy>=1.10
+scikit-learn>=1.2
+arch
+google-generativeai
+xgboost
+lightgbm
+hmmlearn
+joblib
+requests>=2.28
+cryptography>=41.0
+urllib3>=2.0
+certifi>=2023.5
+pyotp>=2.8
+simplejson>=3.19
+six>=1.16
+websocket-client>=1.5
+python-dateutil>=2.8
+typing_extensions>=4.6
+smartapi-python
+autobahn
+twisted
+txaio
+zope.interface
+logzero
+# Optional: Multi-source backtesting data providers
+# NseIndiaApi      # NSE direct historical index/FnO data
+# jugaad-data       # NSE Bhav Copy — FREE daily EOD, 15+ years history
+# dhanhq            # Dhan API — Rs 499/mo or free with 25 F&O trades/month

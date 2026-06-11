@@ -1,0 +1,20 @@
+{
+  "name": "omega-with-live-option-chain",
+  "version": "1.0.0",
+  "description": "> **AI-Powered Nifty 50 Option Pricing, Mispricing Detection & Institutional Trading System** > **Version:** 7.0.0 (NOVA — Neural Option Valuation Architecture) > **Build Status:** ✅ Regression-Safe (Golden + Unit + Frontier Tests Passing) > **Runtime Modes:** MacBook Profile, Max Accuracy, Max Results (Research) > **Stack:** Pure NumPy/SciPy — No PyTorch/TensorFlow Required",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "playwright": "^1.60.0"
+  }
+}

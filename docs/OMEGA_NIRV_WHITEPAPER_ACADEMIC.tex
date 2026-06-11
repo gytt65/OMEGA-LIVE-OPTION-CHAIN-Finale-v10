@@ -1,0 +1,247 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{setspace}
+\usepackage{titlesec}
+
+\titleformat{\section}{\large\bfseries}{\thesection}{0.75em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.75em}{}
+
+\title{\textbf{OMEGA / NIRV Whitepaper}\\[4pt]
+\large A Layered Fair-Value and Decision Architecture for Indian Index Options}
+\author{Prepared from repository implementation}
+\date{March 15, 2026}
+
+\begin{document}
+\maketitle
+\onehalfspacing
+
+\begin{abstract}
+This paper documents the OMEGA / NIRV stack implemented in this repository. The system is designed for Indian index options and combines regime-aware quantitative pricing, residual machine learning, anomaly detection, uncertainty estimation, and actionability gating. NIRV supplies the base fair-value engine; OMEGA learns residual misspecification on top of NIRV and converts pricing into a more practical decision process. The architecture is explicitly physics-first and machine-learning-second, which improves cold-start behavior, sample efficiency, and interpretability relative to end-to-end black-box pricing.
+\end{abstract}
+
+\section{Introduction}
+Option valuation in live markets departs materially from textbook assumptions because of regime changes, skew, jump risk, liquidity distortions, and event-driven behavior. The OMEGA / NIRV architecture was built to answer four operational questions:
+\begin{enumerate}[leftmargin=1.4em]
+    \item What is the fair value of an option under a structured quantitative model?
+    \item How far is the live market price from that value?
+    \item Is the difference likely to be genuine and tradable rather than noisy?
+    \item What confidence should be attached to a resulting directional signal?
+\end{enumerate}
+
+\section{System Decomposition}
+The stack has three conceptual levels:
+\begin{itemize}[leftmargin=1.4em]
+    \item \textbf{NIRV}: the base pricing engine built from regime detection, volatility-surface logic, stochastic-volatility and jump-aware valuation, bootstrap confidence, and Greeks.
+    \item \textbf{OMEGA}: the residual-learning and decision layer including feature engineering, machine-learning correction, conformal uncertainty, anomaly detection, sentiment, behavioral overlays, and reliability gates.
+    \item \textbf{NOVA}: a broader frontier pipeline that extends the architecture with SGM completion, PINN surfaces, Hawkes jumps, Neural J-SDE, KAN residual correction, adaptive ensembling, and deep hedging.
+\end{itemize}
+
+The effective valuation decomposition of OMEGA is
+\begin{equation}
+    C_{\omega} \approx C_{\text{nirv}}\left(1 + w_{\text{ml}}R\right) + A_{\text{sent}},
+\end{equation}
+where $R$ is the residual correction predicted by the ML layer and $A_{\text{sent}}$ is a bounded contextual adjustment. In the current implementation the residual layer is scaled by $w_{\text{ml}} = 0.12$ and the sentiment overlay by $0.05$.
+
+\section{NIRV: Base Quantitative Layer}
+
+\subsection{India Feature Engine}
+NIRV begins with a compact India-specific feature representation. Key components include:
+\begin{align}
+    z_{\text{VIX}} &= \text{clip}\left(\frac{\text{IndiaVIX} - \mu_{\text{VIX}}}{\sigma_{\text{VIX}}}, -4, 4\right), \\
+    \text{flow\_ratio} &= \frac{\text{FII} + \text{DII}}{|\text{FII}| + |\text{DII}| + \varepsilon}, \\
+    \text{rbi\_factor} &= \exp(-0.15 \cdot \max(d_{\text{RBI}}, 1)), \\
+    \text{gamma\_amp} &= \frac{1}{1 + 0.5\max(d_{\text{expiry}}, 1)}, \\
+    \text{pcr\_deviation} &= \frac{\text{PCR} - \text{PCR}_{\text{eq}}}{\text{PCR}_{\text{eq}}}, \\
+    \text{fx\_risk} &= \frac{\sigma_{\text{USDINR}}}{0.08}.
+\end{align}
+
+A composite India risk premium is then formed as a weighted linear combination of VIX stress, flow imbalance, event proximity, expiry pressure, PCR deviation, and FX risk.
+
+\subsection{Regime Detector}
+The regime model uses four latent states:
+\begin{itemize}[leftmargin=1.4em]
+    \item Bull-Low Vol
+    \item Bear-High Vol
+    \item Sideways
+    \item Bull-High Vol
+\end{itemize}
+
+When a trained HMM is available, the observation matrix is formed from returns and normalized VIX, and the model produces smoothed posteriors
+\begin{equation}
+    \gamma_t(i) = P(Z_t = i \mid X_{1:t}).
+\end{equation}
+
+When no trained HMM is available, the implementation falls back to a manually updated Bayesian filter with exponentially weighted regime likelihoods and a transition prior
+\begin{equation}
+    \pi_t^{-} = \pi_{t-1}P, \qquad
+    \pi_t \propto \pi_t^{-} \odot L_t.
+\end{equation}
+
+\subsection{Volatility Surface}
+NIRV uses an IV-space SVI-like surface:
+\begin{equation}
+    \sigma(k) =
+    \sigma_{\text{ATM}}
+    + b\left[\rho(k-m) + \sqrt{(k-m)^2 + s^2} - \sqrt{m^2 + s^2}\right],
+\end{equation}
+with $k = \log(K/S)$. The ATM anchor is taken from chain ATM IV for very short-dated options when available and otherwise from India VIX. The surface is further modified by flow-sensitive skew adjustment, expiry gamma amplification, and rough-vol wing amplification when the estimated Hurst exponent is low.
+
+\subsection{Pricing Layer}
+The pricing engine is built on Heston stochastic variance with jumps:
+\begin{align}
+    dV_t &= \kappa(\theta_v - V_t)dt + \sigma_v\sqrt{V_t}dW_t^V, \\
+    \frac{dS_t}{S_t}
+    &= (r - q - \lambda_j k_j)dt + \sqrt{V_t}dW_t^S + J_t dN_t, \\
+    dW_t^S dW_t^V &= \rho_{sv}dt.
+\end{align}
+
+NIRV can route between surface-IV pricing, Heston COS pricing, and Monte Carlo depending on runtime conditions and feature flags. Optional enhancements include GARCH volatility forecasts, EM jump estimation, and model-free variance-risk-premium state adaptation.
+
+\subsection{Bootstrap Confidence And Physical Probability}
+Given terminal simulations $S_T^{(i)}$, payoffs are formed and the risk-neutral profit probability is estimated by
+\begin{equation}
+    P_Q(\text{profit}) = \frac{1}{N}\sum_{i=1}^N \mathbf{1}\{\Pi^{(i)} - C_{\text{mkt}} > 0\}.
+\end{equation}
+
+The implementation then shifts the distribution toward a physical measure using a regime-driven or EWMA drift estimate together with a variance-risk-premium correction:
+\begin{align}
+    \text{drift\_shift} &= (\mu_{\text{annual}} - r + q)T, \\
+    \text{VRP}_{\text{var}} &= \sigma_{\text{IV}}^2 - \sigma_{\text{RV}}^2, \\
+    \text{variance\_shift} &= -0.5 \cdot \text{VRP}_{\text{var}} \cdot T.
+\end{align}
+Thus,
+\begin{equation}
+    S_T^{(P)} = S_T^{(Q)}\exp(\text{drift\_shift} + \text{variance\_shift}).
+\end{equation}
+
+Fair-value uncertainty is estimated by a Bayesian bootstrap with Dirichlet weights:
+\begin{equation}
+    C^{(b)} = e^{-rT}\sum_{i=1}^N w_i^{(b)}\Pi^{(i)}, \qquad
+    w^{(b)} \sim \text{Dirichlet}(1,\dots,1).
+\end{equation}
+
+\subsection{Base Signal Generation}
+NIRV's signal logic is transaction-cost aware. Mispricing is defined by
+\begin{equation}
+    \text{misp} =
+    \frac{C_{\text{nirv}} - C_{\text{mkt}}}{\max(C_{\text{mkt}}, 0.01)} \times 100,
+\end{equation}
+and a trade is only considered when the per-unit edge dominates estimated transaction cost:
+\begin{equation}
+    |C_{\text{nirv}} - C_{\text{mkt}}| > 1.5 \cdot \text{TC}.
+\end{equation}
+
+\section{OMEGA: Residual Learning And Actionability}
+
+\subsection{Feature Space}
+OMEGA constructs a structured feature vector spanning:
+\begin{itemize}[leftmargin=1.4em]
+    \item moneyness and expiry geometry,
+    \item IV/HV and volatility richness,
+    \item NIRV outputs and Greeks,
+    \item flow and open-interest structure,
+    \item technical context,
+    \item regime one-hot encoding,
+    \item microstructure features,
+    \item skew and term-structure shape,
+    \item lagged mispricing persistence,
+    \item anomaly and dealer-flow proxies,
+    \item VRP and synthetic VIX terms.
+\end{itemize}
+
+\subsection{Residual Learning Target}
+The machine-learning correction is trained on normalized residual error:
+\begin{equation}
+    R = \frac{C_{\text{actual}} - C_{\text{nirv}}}{C_{\text{nirv}}}.
+\end{equation}
+This architecture is deliberately chosen over end-to-end direct pricing because it preserves the quant prior while allowing the data-driven layer to learn systematic misspecification.
+
+\subsection{Training And Drift Control}
+The ML corrector begins training only after a minimum sample count and retrains on an adaptive schedule. Feature vectors are standardized and time-series cross-validation is used to reduce overfitting. The implementation also monitors feature drift through z-scores
+\begin{equation}
+    z_i = \left|\frac{x_i - \mu_i}{\sigma_i}\right|,
+\end{equation}
+and can suppress or roll back the ML layer when live data drifts materially from the training distribution.
+
+\subsection{Conformal Residual Interval}
+OMEGA can construct a conformal interval around the residual estimate:
+\begin{equation}
+    [R_{\text{lo}}, R_{\text{hi}}]
+    =
+    [\hat R - q_{\alpha}, \hat R + q_{\alpha}],
+\end{equation}
+where $q_{\alpha}$ is a calibration quantile estimated from out-of-fold residual errors and optionally refined by regime.
+
+\subsection{Anomaly And Efficiency Scoring}
+OMEGA supplements residual correction with an efficiency score built from:
+\begin{itemize}[leftmargin=1.4em]
+    \item Isolation Forest anomaly score,
+    \item optional Local Outlier Factor,
+    \item IV-versus-VIX anomaly,
+    \item parity-style consistency checks,
+    \item residual persistence logic.
+\end{itemize}
+
+The composite score is a bounded weighted heuristic that increases when the quote looks statistically unusual \emph{and} the discrepancy is likely to be economically meaningful.
+
+\subsection{Sentiment And Behavioral Overlay}
+Sentiment and behavior are treated as bounded overlays rather than primary price engines:
+\begin{equation}
+    A_{\text{sent}} = C_{\text{nirv}} \cdot w_{\text{sent}} \cdot s \cdot c_s.
+\end{equation}
+This is a design choice intended to preserve the quantitative anchor of the architecture.
+
+\subsection{Final OMEGA Fair Value}
+The final OMEGA fair value is formed as
+\begin{equation}
+    C_{\omega} = C_{\text{nirv}}(1 + 0.12R) + A_{\text{sent}}.
+\end{equation}
+Interval bounds are formed analogously from conformal residual bounds. The final signal then passes through:
+\begin{itemize}[leftmargin=1.4em]
+    \item liquidity checks,
+    \item conformal-actionability checks,
+    \item high-conviction filters,
+    \item out-of-sample reliability gating.
+\end{itemize}
+
+\section{Learning Loop}
+OMEGA records predictions and later binds realized outcomes to those records. When actual option prices are observed, the system computes
+\begin{equation}
+    R_{\text{realized}} = \frac{C_{\text{actual}} - C_{\text{base fair}}}{C_{\text{base fair}}},
+\end{equation}
+and appends that residual to the ML training set. This creates a feedback loop in which prediction, logging, observation, residual formation, and retraining are all connected.
+
+\section{Why The Architecture Matters}
+The key architectural thesis is:
+\begin{quote}
+structured finance should generate the first estimate; machine learning should correct structured misspecification; uncertainty should determine whether action is justified.
+\end{quote}
+
+This yields:
+\begin{itemize}[leftmargin=1.4em]
+    \item better cold-start behavior,
+    \item improved sample efficiency,
+    \item more stable behavior in sparse option regions,
+    \item clearer abstention logic,
+    \item more interpretable failure modes.
+\end{itemize}
+
+\section{Limitations}
+The repository is ambitious, but several limitations remain material:
+\begin{itemize}[leftmargin=1.4em]
+    \item threshold-based gates remain heuristic rather than fully optimal,
+    \item the ML layer depends heavily on data quality,
+    \item the Heston-plus-jumps family remains an approximation,
+    \item behavioral and sentiment overlays are context tools rather than first-principles valuation models,
+    \item non-stationarity remains a central challenge despite drift controls.
+\end{itemize}
+
+\section{Conclusion}
+NIRV provides the structured valuation engine. OMEGA provides residual correction and actionability logic. Together they form a layered options pricing and decision-support architecture that is more practical than a pure textbook pricer and more disciplined than a pure black-box predictor.
+
+\end{document}
