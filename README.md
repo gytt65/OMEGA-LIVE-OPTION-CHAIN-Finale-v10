@@ -1,4 +1,4 @@
-# 🇮🇳 OMEGA NOVA — Indian Options Trading System Pro (v7.0)
+# 🇮🇳 OMEGA NOVA — Indian Options Trading System Pro (v10.0)
 
 > **AI-Powered Nifty 50 Option Pricing, Mispricing Detection & Institutional Trading System**
 > **Version:** 7.0.0 (NOVA — Neural Option Valuation Architecture)
@@ -8,7 +8,7 @@
 
 ---
 
-## Runtime Safety Status (v7 Hardening)
+## Runtime Safety Status (v10 Hardening)
 
 This repository is documented as a **manual decision-support system** for personal trading use.  
 No auto-order execution is required; all model gates only adjust actionability and explanations.
