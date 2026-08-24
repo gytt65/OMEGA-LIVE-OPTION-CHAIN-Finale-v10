@@ -1,7 +1,7 @@
 # 🇮🇳 OMEGA NOVA — Indian Options Trading System Pro (v10.0)
 
 > **AI-Powered Nifty 50 Option Pricing, Mispricing Detection & Institutional Trading System**
-> **Version:** 7.0.0 (NOVA — Neural Option Valuation Architecture)
+> **Version:** 10.0.0 (NOVA — Neural Option Valuation Architecture)
 > **Build Status:** ✅ Regression-Safe (Golden + Unit + Frontier Tests Passing)
 > **Runtime Modes:** MacBook Profile, Max Accuracy, Max Results (Research)
 > **Stack:** Pure NumPy/SciPy — No PyTorch/TensorFlow Required

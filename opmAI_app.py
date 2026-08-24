@@ -2874,7 +2874,7 @@ def _apply_v6_feature_flags_from_sidebar():
                 font-weight: 700;
                 color: #123b63;
                 letter-spacing: 0.02em;
-            ">OMEGA v8 Model</div>
+            ">OMEGA v10 Model</div>
             <div style="
                 font-size: 0.83rem;
                 color: #4b5d73;
@@ -31566,6 +31566,6 @@ else:
 st.markdown("---")
 st.markdown("""
 <div style="text-align: center; color: #666; padding: 20px;">
-    <p><strong>Indian Options Trading System Pro v2.0</strong></p>
+    <p><strong>Indian Options Trading System Pro v10.0</strong></p>
 </div>
 """, unsafe_allow_html=True)
