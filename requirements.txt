@@ -27,6 +27,7 @@ twisted
 txaio
 zope.interface
 logzero
+echo "pytz"
 # Optional: Multi-source backtesting data providers
 # NseIndiaApi      # NSE direct historical index/FnO data
 # jugaad-data       # NSE Bhav Copy — FREE daily EOD, 15+ years history
